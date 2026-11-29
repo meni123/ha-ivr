@@ -11,6 +11,11 @@ export const STRINGS = {
     line_settings: "הגדרות הקו",
     build: "בניית תפריט מהחדרים",
     help: "עזרה",
+    help_add: "לחיצה על מקש ריק מוסיפה לו פעולה.",
+    help_open: "לחיצה על מקש מלא נכנסת אליו. העיפרון עורך אותו.",
+    help_nav: "בטלפון, כוכבית מחזירה לתפריט הראשי ו-0 חוזר שלב אחד. סולמית שמורה למערכת.",
+    help_heard: "\"המתקשר שומע\" מציג את מה שיוקרא בטלפון.",
+    help_guide: "המדריך המלא",
     edit_here: "עריכת {name}",
 
     key: "מקש {digit}",
@@ -148,6 +153,11 @@ export const STRINGS = {
     line_settings: "Line settings",
     build: "Build a menu from rooms",
     help: "Help",
+    help_add: "Click an empty key to add an action to it.",
+    help_open: "Click a filled key to go inside it. The pencil edits it.",
+    help_nav: "On the phone, * returns to the main menu and 0 goes back one step. # is reserved for the system.",
+    help_heard: "\"The caller hears\" shows what is read out on the phone.",
+    help_guide: "Full guide",
     edit_here: "Edit {name}",
 
     key: "Key {digit}",

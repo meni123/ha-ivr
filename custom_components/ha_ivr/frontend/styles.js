@@ -19,6 +19,9 @@ ha-icon, ha-state-icon { --mdc-icon-size: 22px; flex: none; }
 :host([dir="ltr"]) .chev { transform: scaleX(-1); }
 .muted, .help { color: var(--fg2); margin: 0; }
 .help { font-size: 12px; }
+.help-list { margin: 0 0 12px; padding-inline-start: 20px; line-height: 1.6; }
+.help-list li + li { margin-top: 6px; }
+.dlg .body a { color: var(--brand); }
 .alert { margin: 0; padding: 12px 16px; border-radius: 8px; background: color-mix(in srgb, var(--warning-color) 14%, transparent); }
 .alert.error { background: color-mix(in srgb, var(--error-color) 12%, transparent); }
 

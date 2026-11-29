@@ -338,6 +338,14 @@ ok("אותם מפתחות בשתי השפות", keysHe === Object.keys(STRINGS.e
 const holes = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
 ok("ואותם משתנים", Object.keys(STRINGS.he).every((k) => holes(STRINGS.he[k]) === holes(STRINGS.en[k])));
 
+// --- עזרה ---
+await press(en.shadowRoot.querySelector('button[aria-label="Help"]'));
+const helpBox = en.shadowRoot.querySelector("dialog");
+ok("עזרה נפתחת בתוך הלוח, עם קישור למדריך",
+   helpBox.querySelectorAll(".help-list li").length === 4
+   && helpBox.querySelector(".body a").getAttribute("href").endsWith("#readme")
+   && helpBox.querySelectorAll("footer button").length === 1);
+
 // --- כשל ---
 const broken = new Panel();
 broken.hass = { ...hass, callWS: async () => { throw new Error("x"); } };

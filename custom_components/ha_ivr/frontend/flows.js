@@ -668,6 +668,34 @@ export class KeyFlow extends Flow {
 export const parentOf = (path) => String(path || "").split("/").filter(Boolean).slice(0, -1).join("/");
 
 // ------------------------------------------------------------------
+// עזרה
+// ------------------------------------------------------------------
+
+export class HelpFlow extends Flow {
+  constructor(ctx, url) {
+    super(ctx);
+    this.url = url;
+    this.stack = [{ id: "help", data: {} }];
+  }
+
+  view() {
+    const t = this.t;
+    return {
+      title: t("help"),
+      dismiss: t("close"),
+      body: [
+        h("ul", { class: "help-list" },
+          h("li", null, t("help_add")),
+          h("li", null, t("help_open")),
+          h("li", null, t("help_nav")),
+          h("li", null, t("help_heard"))),
+        h("p", null, h("a", { href: this.url, target: "_blank", rel: "noopener" }, t("help_guide"))),
+      ],
+    };
+  }
+}
+
+// ------------------------------------------------------------------
 // בנייה מהחדרים
 // ------------------------------------------------------------------
 

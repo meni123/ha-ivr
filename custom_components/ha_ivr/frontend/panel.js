@@ -10,7 +10,7 @@
 import { auto, cls, form, h, icon, iconButton, keyIcon, ltr, put } from "./dom.js";
 import { isRTL, langOf, translator } from "./strings.js";
 import { CSS } from "./styles.js";
-import { AddFlow, BuildFlow, KeyFlow, parentOf } from "./flows.js";
+import { AddFlow, BuildFlow, HelpFlow, KeyFlow, parentOf } from "./flows.js";
 
 const WS_TYPE = "ha_ivr/editor";
 const STORE_KEY = "ha_ivr_entry";
@@ -323,7 +323,7 @@ class HaIvrPanel extends HTMLElement {
         history.pushState(null, "", SETTINGS_URL);
         window.dispatchEvent(new CustomEvent("location-changed"));
       }),
-      iconButton("help-circle-outline", t("help"), () => window.open(HELP_URL, "_blank", "noopener")));
+      iconButton("help-circle-outline", t("help"), () => this.openFlow(new HelpFlow(this, HELP_URL))));
   }
 
   _main() {
@@ -505,7 +505,7 @@ class HaIvrPanel extends HTMLElement {
     const flow = this._flow;
     this._footer.replaceChildren();
     put(this._footer, [
-      h("button", { type: "button", class: "btn", onclick: () => this.askClose() }, t("cancel")),
+      h("button", { type: "button", class: "btn", onclick: () => this.askClose() }, view.dismiss || t("cancel")),
       view.primary ? h("button", {
         type: "button", class: "btn primary", disabled: flow.busy || view.primary.disabled,
         onclick: () => view.primary.run(),
