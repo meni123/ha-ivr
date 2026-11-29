@@ -75,8 +75,7 @@ jobs:
             custom_components/ha_ivr/i18n.py \
             custom_components/ha_ivr/call.py \
             custom_components/ha_ivr/speech.py \
-            custom_components/ha_ivr/security.py \
-            custom_components/ha_ivr/dictation.py
+            custom_components/ha_ivr/security.py
 
   panel:
     name: לוח המקשים

@@ -32,6 +32,13 @@ ACTION_NAMES: Final[dict[str, str]] = {
     # מנעולים
     "lock": "נעילה",
     "unlock": "פתיחת נעילה",
+    "alarm_arm_away": "דריכה מלאה",
+    "alarm_arm_home": "דריכה חלקית",
+    "alarm_arm_night": "דריכת לילה",
+    "alarm_arm_vacation": "דריכת חופשה",
+    "alarm_arm_custom_bypass": "דריכה עם עקיפה",
+    "alarm_disarm": "נטרול",
+    "alarm_trigger": "הפעלת האזעקה",
     "open": "פתיחה",
     # מיזוג
     "set_temperature": "כוונון טמפרטורה",

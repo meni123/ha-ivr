@@ -76,6 +76,9 @@ STREAM_LEAD_SEC = 0.5
 # דומיין התרגום של הודעות השגיאה.
 ERROR_DOMAIN = "ha_ivr"
 
+# נשמע כשהעוזר מחזיר שגיאה במקום תשובה.
+ASSIST_FAILED_TEXT = "לא הצלחתי לקבל תשובה כרגע. אפשר לנסות שוב."
+
 
 def _error(key: str, **placeholders) -> HomeAssistantError:
     """שגיאה מתורגמת, לפי מפתח מ-`strings.json`."""
@@ -188,6 +191,7 @@ class IvrSatellite(AssistSatelliteEntity):
         self._heard_this_run = False
         self._tts_pending = False
         self._failed_this_run = False
+        self._agent_failed = False
         self._leaving = False
         # הקראה בזרימה: הטוקן מגיע ב-RUN_START, וההשמעה מתחילה כשהצינור
         # מסמן שהתשובה ארוכה מספיק. כשהיא רצה, TTS_END כבר אינו שלנו.
@@ -529,6 +533,7 @@ class IvrSatellite(AssistSatelliteEntity):
         self._heard_this_run = False
         self._tts_pending = False
         self._failed_this_run = False
+        self._agent_failed = False
         self._stream_token = None
         self._stream_task = None
         self._speech_over = False
@@ -634,6 +639,16 @@ class IvrSatellite(AssistSatelliteEntity):
                 self._stream_task = self.hass.async_create_task(
                     self._speak_stream(self._stream_token)
                 )
+        elif event.type is PipelineEventType.INTENT_END:
+            response = ((event.data or {}).get("intent_output") or {}).get("response") or {}
+            if response.get("response_type") == "error":
+                # העוזר נכשל והחזיר את הודעת השגיאה שלו כתשובה. היא טכנית
+                # ולרוב באנגלית, ולכן אינה מוקראת למתקשר.
+                speech = ((response.get("speech") or {}).get("plain") or {}).get("speech", "")
+                _LOGGER.warning(
+                    "Stream: the assistant returned an error: %s", str(speech)[:200]
+                )
+                self._agent_failed = True
         elif event.type is PipelineEventType.TTS_END and event.data:
             if self._stream_task is not None:
                 # ההקראה כבר מתנגנת בזרימה, ו-`_speak_stream` פותח את השער.
@@ -678,6 +693,14 @@ class IvrSatellite(AssistSatelliteEntity):
         הדיבור, ובלי פתיחה השיחה נשארת אילמת. `tests/check_gate.py`
         אוכף את זה.
         """
+        if self._agent_failed:
+            pcm = await self._failure_speech()
+            if pcm:
+                await self._send_audio(pcm)
+            self.tts_response_finished()
+            await self._resume(failed=not pcm)
+            return
+
         token = ((tts_data or {}).get("tts_output") or {}).get("token")
         if not token:
             await self._resume()
@@ -693,6 +716,14 @@ class IvrSatellite(AssistSatelliteEntity):
         # הייתה הקראה בתור; תור עם הקראה נשאר ב-RESPONDING.
         self.tts_response_finished()
         await self._resume()
+
+    async def _failure_speech(self) -> bytes:
+        """המשפט שנשמע במקום הודעת שגיאה של העוזר. ריק אם גם הוא נכשל."""
+        try:
+            return await self.async_synthesize(ASSIST_FAILED_TEXT, self._rate)
+        except Exception as err:  # noqa: BLE001 — צליל השגיאה מחליף אותו
+            _LOGGER.error("Stream: the failure message could not be spoken: %s", err)
+            return b""
 
     async def _speak_stream(self, token: str) -> None:
         """שליחת ההקראה לקו תוך כדי שהיא נוצרת.

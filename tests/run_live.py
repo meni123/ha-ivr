@@ -2304,6 +2304,16 @@ ok("אוטומציה ובוררים גם לא",
 ok("תאורה כן", _pol.domain_is_groupable("light"))
 ok("הכרזה ללוויין מסוננת כפעולה שאינה שליטה",
    "announce" in _pol._NON_ACTIONABLE and "reload" in _pol._NON_ACTIONABLE)
+ok("התקנת עדכון וכתיבה לקובץ אינן מוצעות",
+   {"install", "skip", "clear_skipped", "snapshot", "record"} <= _pol._NON_ACTIONABLE)
+
+# תשובה מסוג שגיאה מהעוזר היא טקסט טכני, לרוב באנגלית. במקומה
+# נשמע משפט קבוע.
+_assist_src = (_core_dir / "satellite.py").read_text("utf-8")
+ok("שגיאה של העוזר אינה מוקראת למתקשר",
+   'response.get("response_type") == "error"' in _assist_src
+   and "if self._agent_failed:" in _assist_src
+   and "ASSIST_FAILED_TEXT" in _assist_src)
 
 # --- חיתוך יכולות בין חברי הקבוצה ---
 def _cap(kind, ident="x", **kw):
