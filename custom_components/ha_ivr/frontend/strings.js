@@ -107,7 +107,7 @@ export const STRINGS = {
     kind_alerts: "התראות",
     kind_cap: "פעולה של מכשיר",
     kind_option: "אפשרות",
-    open_level: "פתיחה",
+    open_level: "כניסה למקשים שבפנים",
     edit_place: "המקום והמכשירים",
     move: "העברה למקש אחר",
     move_key: "מקש {digit}",
