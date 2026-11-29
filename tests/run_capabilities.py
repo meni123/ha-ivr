@@ -24,6 +24,7 @@ fake_ha.install()
 from custom_components.ha_ivr import (  # noqa: E402
     call as call_mod,
     capabilities as caps,
+    editor,
     i18n,
     menu,
     security,
@@ -241,6 +242,11 @@ alarm = discover("alarm_control_panel.home")
 ok("אזעקה: דריכה בלי קוד כש-code_arm_required כבוי",
    alarm["alarm_arm_away"].code == caps.CODE_NONE)
 ok("אזעקה: נטרול עם קוד באורך משתנה", alarm["alarm_disarm"].code == caps.CODE_TERMINATED)
+ok("קו שאינו אוסף סולמית אינו מציע פעולה עם קוד באורך משתנה",
+   "alarm_disarm" not in {c.ident for c in editor._dialable(list(alarm.values()), False)}
+   and "alarm_arm_away" in {c.ident for c in editor._dialable(list(alarm.values()), False)})
+ok("קו שאוסף סולמית מציע אותה",
+   "alarm_disarm" in {c.ident for c in editor._dialable(list(alarm.values()), True)})
 
 boiler = discover("water_heater.boiler")
 ok("דוד: מצב הפעלה נמצא מ-operation_list",

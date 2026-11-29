@@ -623,6 +623,24 @@ async def async_level(hass: HomeAssistant, entry: ConfigEntry, path: object = ""
     }
 
 
+def _takes_terminator(entry: ConfigEntry | None) -> bool:
+    """האם הקו יודע לאסוף קוד שנגמר בסולמית. בלי רשומה אין מה לסנן."""
+    if entry is None:
+        return True
+    return bool(getattr(registry.for_entry(entry), "SUPPORTS_TERMINATOR", False))
+
+
+def _dialable(found: list, terminator: bool) -> list:
+    """בלי פעולות שהקו אינו יכול לאסוף להן קוד.
+
+    קוד באורך משתנה נגמר בסולמית. בקו שאינו אוסף אותה המקש היה מוצג
+    בלוח ולא נשמע בשיחה.
+    """
+    if terminator:
+        return found
+    return [c for c in found if c.code != caps.CODE_TERMINATED]
+
+
 async def async_capabilities(
     hass: HomeAssistant, entity_id: str, entry: ConfigEntry | None = None
 ) -> dict:
@@ -632,7 +650,9 @@ async def async_capabilities(
     בלי תפריט של פריט אחד והקראת מצב.
     """
     _check_entity(hass, entity_id)
-    found = await smart_mod.async_discover(hass, entity_id)
+    found = _dialable(
+        await smart_mod.async_discover(hass, entity_id), _takes_terminator(entry)
+    )
     active = [
         c for c in found
         if c.kind not in (smart_mod.KIND_STATUS, smart_mod.KIND_FIXED)
@@ -1272,7 +1292,9 @@ async def async_add(
     if what == "device":
         entity_id = str(args.get("entity_id", "") or "")
         _check_entity(hass, entity_id)
-        found = await smart_mod.async_discover(hass, entity_id)
+        found = _dialable(
+            await smart_mod.async_discover(hass, entity_id), _takes_terminator(entry)
+        )
         wanted = args.get("idents")
         chosen = [
             c.ident for c in found if wanted is None or c.ident in set(wanted)
