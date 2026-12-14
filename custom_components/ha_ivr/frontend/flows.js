@@ -103,6 +103,11 @@ export class AddFlow extends Flow {
     this.stack = [{ id: first, data: {} }];
   }
 
+  /** הכפתור שמסיים: בהחלפה הוא אומר החלפה. */
+  addLabel() {
+    return this.t(this.replace ? "replace_go" : "add");
+  }
+
   view() {
     const t = this.t;
     const views = {
@@ -218,7 +223,7 @@ export class AddFlow extends Flow {
         ]),
         found.fixed ? h("div", { class: "rows" }, row("tune-variant", t("fixed"), t("fixed_text"), () => this.toFixed())) : null,
       ],
-      primary: { label: this.choices().length ? t("next") : t("add"), run: () => this.submitCaps() },
+      primary: { label: this.choices().length ? t("next") : this.addLabel(), run: () => this.submitCaps() },
     };
   }
 
@@ -248,7 +253,7 @@ export class AddFlow extends Flow {
       subtitle: t("options_help"),
       body: this.form(this.choices().map((c) => checklist(`opt:${c.ident}`, c.name, c.options))),
       primary: {
-        label: t("add"),
+        label: this.addLabel(),
         run: () => {
           const caps = this.stack.find((s) => s.id === "caps");
           const options = {};
@@ -296,7 +301,7 @@ export class AddFlow extends Flow {
         ]),
       ],
       primary: {
-        label: t("add"),
+        label: this.addLabel(),
         run: () => {
           const { __name: name = "", ...data } = step.data;
           this.add("action", { entity_id: step.entity.entity_id, action: step.action.action, data, name });
@@ -401,7 +406,7 @@ export class AddFlow extends Flow {
         { name: "name", ...text(t("name_label"), { helper: t("name_help", { name: room.name }) }) },
       ]),
       primary: {
-        label: t("add"),
+        label: this.addLabel(),
         run: () => {
           const idents = {};
           for (const k of step.kinds) {
@@ -421,7 +426,7 @@ export class AddFlow extends Flow {
     return {
       body: this.form([{ name: "name", required, ...text(t(labelKey)) }]),
       primary: {
-        label: t("add"),
+        label: this.addLabel(),
         run: () => {
           const name = String(this.step.data.name || "").trim();
           if (required && !name) return this.fail(t("err_name_required"));
@@ -440,7 +445,7 @@ export class AddFlow extends Flow {
         { name: "name", ...text(t("name_label")) },
       ]),
       primary: {
-        label: t("add"),
+        label: this.addLabel(),
         run: () => {
           const target = String(this.step.data.target || "").trim();
           if (!target) return this.fail(t("err_target_required"));

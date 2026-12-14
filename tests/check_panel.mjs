@@ -315,6 +315,7 @@ await change({ entity_id: "automation.a" });
 await wait(5);
 ok("החלפת מכשיר ממשיכה לבחירת הפעולות", dialog().open && form().schema[0].name === "idents");
 await change({ idents: ["trigger"], name: "" });
+ok("והכפתור אומר החלפה", primary().textContent === "החלפה");
 await press(primary());
 ok("וההחלפה נשמרת על אותו מקש", last("add").path === "2" && last("add").args.replace === true && !dialog().open);
 await press($('.key[data-digit="4"]'));
