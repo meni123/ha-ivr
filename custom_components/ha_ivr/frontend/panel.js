@@ -59,8 +59,10 @@ class HaIvrPanel extends HTMLElement {
         ev.preventDefault();
         this.askClose();
       },
+      // האירוע מגיע באיחור. חלון שנסגר ונפתח מיד לזרימה אחרת כבר פתוח
+      // כשהוא מגיע, והזרימה החדשה נשארת.
       onclose: () => {
-        this._flow = null;
+        if (!this._dialog.open) this._flow = null;
       },
     });
     root.append(h("style", null, CSS), this._page, this._dialog);

@@ -107,7 +107,8 @@ class El {
   }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   showModal() { this.setAttribute("open", ""); }
-  close(value = "") { this.returnValue = value; this.removeAttribute("open"); this.dispatch("close"); }
+  // כמו בדפדפן: האירוע מגיע אחרי שהקוד שסגר כבר המשיך.
+  close(value = "") { this.returnValue = value; this.removeAttribute("open"); setTimeout(() => this.dispatch("close"), 0); }
 }
 
 const events = [];
@@ -307,6 +308,15 @@ await change({ ...form().data, skip_condition: true });
 ok("ונדלקת אחרי שינוי", !primary().disabled);
 await press(primary());
 ok("עדכון שולח רק את מה שהשתנה", JSON.stringify(last("update").args) === JSON.stringify({ values: { skip_condition: true } }));
+await press($('.key[data-digit="2"]'));
+await wait(5);
+await press(rowWith("החלפת המכשיר"));
+await change({ entity_id: "automation.a" });
+await wait(5);
+ok("החלפת מכשיר ממשיכה לבחירת הפעולות", dialog().open && form().schema[0].name === "idents");
+await change({ idents: ["trigger"], name: "" });
+await press(primary());
+ok("וההחלפה נשמרת על אותו מקש", last("add").path === "2" && last("add").args.replace === true && !dialog().open);
 await press($('.key[data-digit="4"]'));
 await press(rowWith("העברה"));
 await press(rowWith("מקש 5"));

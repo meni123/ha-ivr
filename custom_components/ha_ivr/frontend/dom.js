@@ -59,6 +59,10 @@ export const form = (hass, schema, data, onchange) => h("ha-form", {
   },
   // ‏ha-form מחושב מ-data, ולכן הערך החדש חוזר אליו. בלי זה שינוי שני דורס את הראשון.
   "onvalue-changed": (ev) => {
+    // בורר פנימי שולח אירוע משלו עם הערך של השדה לבדו, והוא עובר דרך הטופס.
+    // רק האירוע של הטופס עצמו נושא את כל הערכים.
+    const origin = ev.composedPath?.()[0];
+    if (origin && origin !== ev.currentTarget) return;
     ev.currentTarget.data = ev.detail.value;
     onchange(ev.detail.value);
   },
