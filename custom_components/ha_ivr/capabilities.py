@@ -17,6 +17,7 @@ from __future__ import annotations
 import importlib
 import logging
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +36,10 @@ DIALABLE_SELECTORS = frozenset({"select", "boolean", "number"})
 
 # שדות שמחזיקים קוד גישה. לעולם אינם נשמרים, נרשמים או מוקראים.
 CODE_FIELD = "code"
+
+# אפשרויות שהן מזהי מרחבים ולא מילים של המכשיר. השם המוקרא הוא שם
+# המרחב, והרשימה החיה היא המרחבים שהישות ממופה אליהם.
+OPTIONS_AREA = "area"
 
 # מאפייני אפשרויות שאינם נגזרים מהכלל הכללי (`<f>s`, `<f>_list`,
 # `available_<f>s`). השאר נמצאים מעצמם.
@@ -231,6 +236,66 @@ def field_applies(spec: dict, info: EntityInfo | None) -> bool:
     return True
 
 
+def required_features(hass: HomeAssistant, domain: str, action: str) -> list[int] | None:
+    """התכונות ש-core דורש מישות כדי להפעיל עליה את הפעולה.
+
+    core רושם כל פעולת ישות יחד עם הדרישה, ומסרב להפעיל אותה על ישות
+    שאינה עומדת בה. `services.yaml` אינו חוזר על הדרישה בכל פעולה —
+    ל-`vacuum.clean_spot` ול-`water_heater.set_away_mode` אין שם מסנן —
+    ולכן היא נקראת מהרישום עצמו. None = אין דרישה, או שאינה ידועה.
+    """
+    try:
+        service = hass.services.async_services_internal()[domain][action]
+        required = service.job.target.keywords.get("required_features")
+        if required is None:
+            return None
+        return [int(feature_set) for feature_set in required]
+    except Exception:  # noqa: BLE001 — מבנה פנימי של core; בלעדיו נשאר המסנן של התיאור
+        return None
+
+
+def action_supported(hass: HomeAssistant, domain: str, action: str, info: EntityInfo) -> bool:
+    """האם הישות עומדת בדרישה של הפעולה. די באחת מהחלופות, כמו ב-core."""
+    required = required_features(hass, domain, action)
+    if required is None:
+        return True
+    return any(info.features & feature_set == feature_set for feature_set in required)
+
+
+def mapped_areas(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """המרחבים שהישות ממופה אליהם, בסדר שבו נשמרו.
+
+    המיפוי נשמר ברישום הישויות תחת הדומיין של הישות (`area_mapping`),
+    ו-core מפעיל לפיו פעולה שמקבלת מרחבים. מרחב שאינו ממופה נדחה שם,
+    ולכן רק הממופים מוצעים.
+    """
+    options = getattr(_registry_entry(hass, entity_id), "options", None)
+    if not isinstance(options, Mapping):
+        return []
+    own = options.get(entity_id.split(".", 1)[0])
+    mapping = own.get("area_mapping") if isinstance(own, Mapping) else None
+    if not isinstance(mapping, Mapping):
+        return []
+    return [str(area_id) for area_id, parts in mapping.items() if parts]
+
+
+def area_name(hass: HomeAssistant, area_id: str) -> str:
+    try:
+        from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
+
+        entry = ar.async_get(hass).async_get_area(area_id)
+        return entry.name if entry else area_id
+    except Exception:  # noqa: BLE001 — שם חסר אינו שובר תפריט
+        return area_id
+
+
+def option_name(hass: HomeAssistant, options_of: object, value: str) -> str:
+    """השם של אפשרות שהיא מזהה ברישום. ריק = אפשרות רגילה, שמתורגמת כמילה."""
+    if options_of == OPTIONS_AREA:
+        return area_name(hass, value)
+    return ""
+
+
 async def async_actions_for(
     hass: HomeAssistant, entity_id: str, descriptions: dict
 ) -> list[tuple[str, str]]:
@@ -276,6 +341,8 @@ async def async_actions_for(
             and svc_domain == GROUP_ACTION_DOMAIN
             and action in GROUP_ACTIONS
         ):
+            if not action_supported(hass, svc_domain, action, info):
+                continue
             actions.append((svc_domain, action))
     return actions
 

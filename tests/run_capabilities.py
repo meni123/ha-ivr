@@ -524,5 +524,131 @@ ok("ספרה עם מקש-אימוג'י נשארת ספרה", speakable("1️⃣"
 ok("תווית בעץ נקייה", tree.build({"say": "סלון 🛋️", "items": {}}).say == "סלון")
 
 # ======================================================================
+print("\n== דרישת התכונות שנרשמה ב-core, ומרחבים ממופים ==")
+# ======================================================================
+
+import functools  # noqa: E402
+
+import homeassistant.helpers.area_registry as _ar  # noqa: E402
+import homeassistant.helpers.entity_registry as _er  # noqa: E402
+
+VAC_SPOT, VAC_AREA = 1024, 16384
+DESCRIPTIONS["vacuum"] = {
+    "start": {"target": {"entity": {"domain": "vacuum"}}},
+    # כמו ב-services.yaml של core: בלי מסנן תכונות.
+    "clean_spot": {"target": {"entity": {"domain": "vacuum"}}},
+    "clean_area": {
+        "target": {"entity": {"domain": "vacuum", "supported_features": [VAC_AREA]}},
+        "fields": {"cleaning_area_id": {"required": True, "selector": {
+            "area": {"multiple": True, "reorder": True}}}},
+    },
+}
+
+
+def _registered(required):
+    target = functools.partial(lambda *a, **k: None, required_features=required)
+    return types.SimpleNamespace(job=types.SimpleNamespace(target=target))
+
+
+hv = fake_ha.FakeHass({
+    "vacuum.rooms": fake_ha.FakeState("docked", supported_features=VAC_AREA,
+                                      friendly_name="שואב"),
+    "vacuum.spot": fake_ha.FakeState("docked", supported_features=VAC_SPOT | VAC_AREA),
+    "vacuum.bare": fake_ha.FakeState("docked", supported_features=VAC_AREA),
+})
+hv.services.async_services = lambda: {
+    d: {a: None for a in actions} for d, actions in DESCRIPTIONS.items()
+}
+hv.services.has_service = lambda d, a: a in DESCRIPTIONS.get(d, {})
+hv.services.async_services_internal = lambda: {"vacuum": {
+    "start": _registered(None),
+    "clean_spot": _registered([VAC_SPOT]),
+    "clean_area": _registered([VAC_AREA]),
+}}
+
+MAPPING = {"vacuum.rooms": {"salon": ["1"], "kitchen": ["5"], "7": ["3"], "empty": []},
+           "vacuum.spot": {"salon": ["1"]}}
+AREAS = {"salon": "סלון", "kitchen": "מטבח", "7": "חדר שבע", "hall": "מסדרון"}
+_real_er, _real_ar = _er.async_get, _ar.async_get
+_er.async_get = lambda _hass: types.SimpleNamespace(async_get=lambda entity_id: (
+    types.SimpleNamespace(options={"vacuum": {"area_mapping": MAPPING[entity_id]}},
+                          supported_features=0, capabilities=None, platform="x",
+                          device_class=None, original_device_class=None)
+    if entity_id in MAPPING else None))
+_ar.async_get = lambda _hass: types.SimpleNamespace(async_get_area=lambda area_id: (
+    types.SimpleNamespace(name=AREAS[area_id]) if area_id in AREAS else None))
+
+
+def vdiscover(entity_id):
+    return {c.ident: c for c in run(smart.async_discover(hv, entity_id))}
+
+
+ok("דרישה שנרשמה ב-core נקראת מהרישום",
+   caps.required_features(hv, "vacuum", "clean_spot") == [VAC_SPOT]
+   and caps.required_features(hv, "vacuum", "start") is None)
+ok("רישום שאינו במבנה הצפוי: אין דרישה ידועה",
+   caps.required_features(hass, "vacuum", "clean_spot") is None)
+
+rooms = vdiscover("vacuum.rooms")
+ok("פעולה שהמכשיר אינו תומך בה אינה מוצעת, גם בלי מסנן בתיאור",
+   "clean_spot" not in rooms and "start" in rooms)
+ok("ומכשיר שתומך בה מקבל אותה", "clean_spot" in vdiscover("vacuum.spot"))
+ok("גם לא כפעולה עם ערך קבוע",
+   "clean_spot" not in run(smart.async_entity_actions(hv, "vacuum.rooms")))
+
+area = rooms.get("clean_area")
+ok("מרחבים ממופים: הפעולה היא בחירה מתוכם, בסדר המיפוי",
+   area is not None and area.kind == smart.KIND_CHOICE
+   and area.field_name == "cleaning_area_id"
+   and area.options == ("salon", "kitchen", "7") and area.options_of == caps.OPTIONS_AREA)
+ok("מרחב בלי חלקים אינו מוצע", "empty" not in area.options)
+ok("האפשרות נקראת בשם המרחב", area.option_label(hv, "salon") == "סלון")
+ok("אפשרות רגילה נשארת מילה מתורגמת",
+   boiler["set_operation_mode"].option_label(hv, "eco") == smart.translate_option("eco"))
+ok("בלי מיפוי: ערך קבוע בלבד",
+   vdiscover("vacuum.bare")["clean_area"].kind == smart.KIND_FIXED)
+
+vplan = smart.build_plan(list(rooms.values()), ["start", "clean_area"])
+vraw = vplan[1]
+ok("התוכנית שומרת את המרחבים ואת סוגם",
+   vraw["options"] == ["salon", "kitchen", "7"] and vraw["options_of"] == caps.OPTIONS_AREA
+   and "options_of" not in vplan[0])
+
+vnode = menu._smart_child(hv, "vacuum.rooms", False, vraw, {})
+ok("המתקשר שומע את שמות המרחבים",
+   [vnode["items"][d]["say"] for d in "123"] == ["סלון", "מטבח", "חדר שבע"])
+ok("והפעולה מקבלת את מזהה המרחב, כמחרוזת גם כשהוא ספרה",
+   vnode["items"]["1"]["data"] == {"cleaning_area_id": "salon"}
+   and vnode["items"]["3"]["data"] == {"cleaning_area_id": "7"})
+
+MAPPING["vacuum.rooms"] = {"kitchen": ["5"], "7": ["3"], "hall": ["4"]}
+ok("מרחב שנוסף למיפוי מצטרף בסוף, ומרחב שירד ממנו יורד",
+   menu._live_options(hv, "vacuum.rooms", "cleaning_area_id", vraw)
+   == ["kitchen", "7", "hall"])
+ok("מרחב שהוסר מהתפריט אינו חוזר מעצמו",
+   menu._live_options(hv, "vacuum.rooms", "cleaning_area_id",
+                      {**vraw, "options": ["kitchen"], "excluded": ["7"]})
+   == ["kitchen", "hall"])
+MAPPING["vacuum.away"] = {"hall": ["4"]}
+ok("המיפוי אינו תלוי במצב המכשיר: ישות בלי מצב מקבלת את הרשימה החיה",
+   hv.states.get("vacuum.away") is None
+   and menu._live_options(hv, "vacuum.away", "cleaning_area_id",
+                          {**vraw, "options": ["salon"], "excluded": []}) == ["hall"])
+
+MAPPING["vacuum.spot"] = {"salon": ["1"], "kitchen": ["5"]}
+fixed = [a for a in run(editor._fixed_actions(hv, "vacuum.spot"))
+         if a["action"] == "clean_area"]
+vfield = fixed[0]["fields"][0] if fixed else {}
+ok("מקש עם ערך קבוע: בחירה של כמה מרחבים, מתוך הממופים בלבד",
+   vfield.get("selector", {}).get("select", {}).get("multiple") is True
+   and [o["label"] for o in vfield["selector"]["select"]["options"]] == ["סלון", "מטבח"])
+ok("והשם שלו אומר אילו מרחבים",
+   editor._fixed_label(hv, "vacuum.spot", fixed[0],
+                       {"cleaning_area_id": ["salon", "kitchen"]}).endswith(
+       "ניקוי לפי חדר, סלון, מטבח"))
+
+_er.async_get, _ar.async_get = _real_er, _real_ar
+
+# ======================================================================
 print(f"\n{'PASS' if not FAIL else 'FAIL'} — {PASS} עברו, {FAIL} נכשלו")
 sys.exit(1 if FAIL else 0)

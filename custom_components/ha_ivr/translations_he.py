@@ -73,6 +73,7 @@ ACTION_NAMES: Final[dict[str, str]] = {
     "return_to_base": "חזרה לעמדת טעינה",
     "locate": "איתור",
     "clean_spot": "ניקוי נקודתי",
+    "clean_area": "ניקוי לפי חדר",
     "set_fan_speed": "עוצמת שאיבה",
     # ערכים ובוררים
     "select_option": "בחירת אפשרות",

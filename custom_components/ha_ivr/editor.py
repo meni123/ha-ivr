@@ -183,6 +183,11 @@ def _plan_entry(subentry, digit: str) -> dict | None:
     return None
 
 
+def _option_name(hass: HomeAssistant, raw: dict, value: str) -> str:
+    """השם של אפשרות כפי שהיא מוצגת ומוקראת."""
+    return caps.option_name(hass, raw.get("options_of"), value) or translate_option(value)
+
+
 def _options(hass: HomeAssistant, subentry, raw: dict) -> list[str]:
     """האפשרויות כפי שהן מוקראות כרגע, לפי הסדר."""
     entity_id = str(subentry.data.get(CONF_TARGET_ENTITY, "") or "")
@@ -357,7 +362,7 @@ class _View:
 
         if spot.kind == "option":
             value = _options(self.hass, spot.sub, spot.raw)[spot.index]
-            return {**out, "kind": "option", "name": translate_option(value),
+            return {**out, "kind": "option", "name": _option_name(self.hass, spot.raw, value),
                     "value": value}
 
         if spot.kind == "cap":
@@ -511,7 +516,7 @@ def _code_info(capability) -> dict | None:
     }
 
 
-def _cap_choice(capability) -> dict:
+def _cap_choice(hass: HomeAssistant, capability) -> dict:
     """יכולת כפי שבוחרים אותה בהוספה, עם הערכים שאפשר להציע בה.
 
     החוזה מול הלוח: `kind` אחד מ-simple/status/choice/number/fixed.
@@ -526,7 +531,7 @@ def _cap_choice(capability) -> dict:
         "name": capability.label,
         "action": capability.action,
         "options": [
-            {"value": value, "label": capability.option_label(value)}
+            {"value": value, "label": capability.option_label(hass, value)}
             for value in capability.options
         ] if kind == smart_mod.KIND_CHOICE else [],
         "min": capability.minimum if kind == smart_mod.KIND_NUMBER else None,
@@ -584,7 +589,7 @@ async def async_level(hass: HomeAssistant, entry: ConfigEntry, path: object = ""
         used = {str(e.get("ident", "")) for e in _plan(spot.sub)}
         found = await _capabilities(hass, spot.sub)
         # מה שהתגלה ואינו בתוכנית: לא נוסף מעצמו, רק מוצע.
-        addable = [_cap_choice(c) for c in found if c.ident not in used]
+        addable = [_cap_choice(hass, c) for c in found if c.ident not in used]
         # מה שבתוכנית ואינו מתגלה עוד: המקש נשאר, ומסומן "לא זמין".
         live = {c.ident for c in found}
         for digit, key in keys.items():
@@ -592,7 +597,7 @@ async def async_level(hass: HomeAssistant, entry: ConfigEntry, path: object = ""
                 key["gone"] = bool(found) and key.get("ident") not in live
     elif level == "options":
         addable = [
-            {"value": value, "label": translate_option(value)}
+            {"value": value, "label": _option_name(hass, spot.raw, value)}
             for value in (str(v) for v in spot.raw.get("excluded") or [])
         ]
 
@@ -664,7 +669,7 @@ async def async_capabilities(
         "state": _entity_state(hass, entity_id),
         "capabilities": [
             {
-                **_cap_choice(c),
+                **_cap_choice(hass, c),
                 # מה שדורש ערך קבוע אינו מסומן מראש: אין לו ספרה משלו.
                 "checked": (
                     (c is active[0]) if single
@@ -853,21 +858,33 @@ async def async_set_values(
 
 
 def _values_text(fields: list[dict], values: dict) -> str:
-    """"טמפרטורה 24" — הערכים כפי שקוראים אותם. ערך מורכב אינו מוקרא."""
+    """"טמפרטורה 24" — הערכים כפי שקוראים אותם. ערך מורכב אינו מוקרא.
+
+    כמה ערכים מתוך רשימת בחירה מוקראים בשמותיהם, בלי שם השדה: "סלון,
+    מטבח" אומר מה המקש עושה, ו"מרחבים" לפניו אינו מוסיף.
+    """
     parts = []
     for spec in fields:
         value = values.get(spec["name"])
+        selector = spec["selector"]
+        if isinstance(value, list) and value and "select" in selector:
+            parts.append(", ".join(_select_word(selector, item) for item in value))
+            continue
         if _empty(value) or isinstance(value, (dict, list)):
             continue
-        selector = spec["selector"]
         if "select" in selector and not isinstance(value, bool):
-            value = next(
-                (o.get("label", value) for o in selector["select"].get("options", [])
-                 if isinstance(o, dict) and o.get("value") == value),
-                translate_option(str(value)),
-            )
+            value = _select_word(selector, value)
         parts.append(f"{spec['label']} {_value_word(value)}")
     return ", ".join(parts)
+
+
+def _select_word(selector: dict, value: object) -> str:
+    """התווית של ערך ברשימת בחירה, או הערך מתורגם כמילה."""
+    return next(
+        (str(o.get("label", value)) for o in selector["select"].get("options", [])
+         if isinstance(o, dict) and o.get("value") == value),
+        translate_option(str(value)),
+    )
 
 
 def _value_word(value: object) -> str:
@@ -878,9 +895,14 @@ def _value_word(value: object) -> str:
 
 
 def _fixed_label(hass: HomeAssistant, entity_id: str, chosen: dict, values: dict) -> str:
-    """השם שהמתקשר שומע. כן/לא לבד אינו אומר מה המקש עושה, ולכן איתו גם שם הפעולה."""
+    """השם שהמתקשר שומע. ערך שאינו אומר לבדו מה המקש עושה בא עם שם הפעולה."""
     said = _values_text(chosen["fields"], values)
-    if not said or any(isinstance(v, bool) for v in values.values()):
+    # שמות מתוך רשימה, כמו כן/לא, אינם אומרים לבדם מה המקש עושה.
+    listed = any(
+        isinstance(values.get(f["name"]), list) and "select" in f["selector"]
+        for f in chosen["fields"]
+    )
+    if not said or listed or any(isinstance(v, bool) for v in values.values()):
         said = ", ".join(filter(None, [chosen["label"], said]))
     return f"{_entity_name(hass, entity_id)}, {said}"
 
@@ -994,7 +1016,7 @@ async def async_place_functions(hass: HomeAssistant, args: dict) -> dict:
             kinds.append({
                 "domain": domain,
                 "name": domain_title(domain),
-                "capabilities": [_cap_choice(c) for c in found[: len(MENU_DIGITS)]],
+                "capabilities": [_cap_choice(hass, c) for c in found[: len(MENU_DIGITS)]],
             })
     return {"kinds": kinds}
 

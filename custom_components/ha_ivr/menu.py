@@ -400,12 +400,15 @@ def _smart_child(
         if not options:
             return None
         items = {}
+        options_of = raw.get("options_of")
         for index, value in enumerate(options[: len(MENU_DIGITS)]):
+            # מזהה ברישום נשאר מחרוזת גם כשהוא נראה כמספר.
+            named = caps_mod.option_name(hass, options_of, value)
             items[MENU_DIGITS[index]] = {
                 **base,
-                "say": translate_option(value, domain, field_name),
+                "say": named or translate_option(value, domain, field_name),
                 "action": action,
-                "data": {field_name: _typed(value)},
+                "data": {field_name: value if options_of else _typed(value)},
             }
         return {**base, "items": items}
 
@@ -526,13 +529,7 @@ def place_name(hass, target: dict) -> str:
 
 
 def _area_name(hass, area_id: str) -> str:
-    try:
-        from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
-
-        entry = ar.async_get(hass).async_get_area(area_id)
-        return entry.name if entry else area_id
-    except Exception:  # noqa: BLE001 — שם חסר אינו שובר תפריט
-        return area_id
+    return caps_mod.area_name(hass, area_id)
 
 
 def _label_name(hass, label_id: str) -> str:
@@ -564,6 +561,11 @@ def _live_options(hass, entity_id: str, field_name: str, raw: dict) -> list[str]
     """
     stored = [str(v) for v in (raw.get("options") or [])]
     excluded = [str(v) for v in (raw.get("excluded") or [])]
+
+    if raw.get("options_of") == caps_mod.OPTIONS_AREA:
+        # המיפוי יושב ברישום ולא במצב, ולכן אינו תלוי בזמינות המכשיר.
+        live = caps_mod.mapped_areas(hass, entity_id)
+        return smart_mod.merge_options(stored, excluded, live) if live else stored
 
     state = hass.states.get(entity_id)
     if state is None:

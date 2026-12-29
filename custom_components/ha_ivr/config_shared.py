@@ -971,7 +971,7 @@ class SmartEntityFlowHandler(_PathMixin, ConfigSubentryFlow):
             schema[vol.Optional(label, default=default)] = SelectSelector(
                 SelectSelectorConfig(
                     options=[
-                        SelectOptionDict(value=v, label=capability.option_label(v))
+                        SelectOptionDict(value=v, label=capability.option_label(self.hass, v))
                         for v in capability.options
                     ],
                     multiple=True,

@@ -27,7 +27,14 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service import async_get_all_descriptions
 
-from .capabilities import entity_info, entity_options, field_applies
+from .capabilities import (
+    OPTIONS_AREA,
+    area_name,
+    entity_info,
+    entity_options,
+    field_applies,
+    mapped_areas,
+)
 from .translations_he import translate_action, translate_field, translate_option
 
 _LOGGER = logging.getLogger(__name__)
@@ -216,6 +223,7 @@ def build_field_selector(spec: dict[str, Any]) -> Any:
                 options=options,
                 mode=SelectSelectorMode.DROPDOWN,
                 custom_value=bool(config.get("custom_value", False)),
+                multiple=bool(config.get("multiple", False)),
             )
         )
 
@@ -272,6 +280,7 @@ def enrich_with_entity_options(
     שיוצגו רק המצבים שהמכשיר הספציפי באמת תומך בהם. המאפיין נמצא
     לפי המפה ולפי הכלל הכללי (`<f>s`, `<f>_list`, `available_<f>s`).
     """
+    fields = _with_mapped_areas(hass, entity_id, fields)
     state = hass.states.get(entity_id)
     if state is None:
         return fields
@@ -313,6 +322,40 @@ def enrich_with_entity_options(
         enriched[name] = spec
 
     return enriched
+
+
+def _with_mapped_areas(
+    hass: HomeAssistant, entity_id: str, fields: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """שדה מרחב של ישות עם מיפוי מרחבים: בחירה מתוך הממופים.
+
+    בורר המרחב הגנרי מציע את כל הבית, ו-core דוחה מרחב שהישות אינה
+    ממופה אליו. רשימה של הממופים בלבד אפשר גם להקריא בטלפון: "לסלון
+    הקש 1, למטבח הקש 2". `options_of` מסמן שהערכים הם מזהי מרחבים.
+    """
+    areas = mapped_areas(hass, entity_id)
+    if not areas:
+        return fields
+    out: dict[str, dict[str, Any]] = {}
+    for name, spec in fields.items():
+        selector = spec.get("selector")
+        if isinstance(selector, dict) and "area" in selector:
+            config = selector.get("area") or {}
+            spec = {
+                **spec,
+                "selector": {
+                    "select": {
+                        "options": [
+                            {"value": area_id, "label": area_name(hass, area_id)}
+                            for area_id in areas
+                        ],
+                        "multiple": bool(config.get("multiple")),
+                    }
+                },
+                "options_of": OPTIONS_AREA,
+            }
+        out[name] = spec
+    return out
 
 
 async def async_action_name(

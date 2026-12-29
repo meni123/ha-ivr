@@ -120,8 +120,11 @@ class Capability:
     code_min: int = 0
     code_max: int = 0
 
-    def option_label(self, value: str) -> str:
-        return translate_option(value)
+    options_of: str = ""
+    """מה הן האפשרויות כשאינן מילים של המכשיר. ראו `capabilities.option_name`."""
+
+    def option_label(self, hass: HomeAssistant, value: str) -> str:
+        return caps.option_name(hass, self.options_of, value) or translate_option(value)
 
 
 # ----------------------------------------------------------------------
@@ -296,6 +299,7 @@ async def _classify(
             action=action,
             field_name=primary,
             options=options,
+            options_of=str(dialable[primary].get("options_of") or ""),
         )
 
     if "boolean" in selector:
@@ -503,6 +507,8 @@ def build_plan(
             )
             entry["field"] = capability.field_name
             entry["options"] = values[: len(MENU_DIGITS)]
+            if capability.options_of:
+                entry["options_of"] = capability.options_of
             # מה שהוסר במפורש. אפשרות שאינה כאן ואינה ברשימה היא
             # חדשה, ותתווסף בסוף — ראו `merge_options`.
             entry["excluded"] = [v for v in capability.options if v not in values]
