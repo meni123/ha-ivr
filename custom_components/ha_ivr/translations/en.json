@@ -744,7 +744,7 @@
     },
     "action_unsupported": {
       "title": "A device does not support a menu action",
-      "description": "{entity} rejected {action} because it does not support it (for example after a firmware or integration update).\n\nOpen the phone menu panel and remove the key, or choose another action. This message clears by itself once the action works again."
+      "description": "{entity} rejected {action} because it does not support it (for example after a firmware or integration update).\n\nIf the device supports the action only in some states, nothing needs to change. Otherwise open the phone menu panel and remove the key, or choose another action. This message clears by itself once the action works again."
     },
     "plan_drift": {
       "title": "A saved menu value is no longer valid",

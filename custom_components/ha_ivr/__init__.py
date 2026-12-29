@@ -349,9 +349,12 @@ if _HA:
 
     async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         """הקו הוסר: גם ביטולי ההסרה שלו כבר לא שייכים לשום דבר."""
+        from . import capabilities as caps  # noqa: PLC0415
         from . import editor  # noqa: PLC0415
 
         editor.clear_undo(entry.entry_id)
+        if not hass.config_entries.async_entries(DOMAIN):
+            await caps.async_remove_seen(hass)
 
     async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         from . import history, security  # noqa: PLC0415
@@ -394,6 +397,9 @@ if _HA:
 
         i18n.bind(hass)
         shared["cache_unsub"] = caps.async_setup_cache(hass)
+        hass.async_create_background_task(
+            caps.async_load_seen(hass), f"{DOMAIN} seen features"
+        )
         i18n.async_setup_refresh(hass)
         # התרגום נטען ברקע: עד שהוא מגיע, ההקראה נשענת על המילון המקומי.
         hass.async_create_background_task(

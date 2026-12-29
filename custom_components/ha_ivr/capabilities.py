@@ -81,6 +81,9 @@ def entity_info(hass: HomeAssistant, entity_id: str) -> EntityInfo | None:
     היכולת שלה (כך כותב אותם core), ולכן ה-state הוא המקור. הרישום
     משלים כשאין state כלל, או כשאינטגרציה אפסה את המסכה בניגוד
     לברירת המחדל של core.
+
+    המסכה היא האיחוד של כל מה שהישות דיווחה עליו (`SeenFeatures`),
+    ולא רק של הרגע הזה.
     """
     if "." not in entity_id:
         return None
@@ -107,6 +110,11 @@ def entity_info(hass: HomeAssistant, entity_id: str) -> EntityInfo | None:
             )
         if state is None and isinstance(getattr(registry_entry, "capabilities", None), dict):
             attributes = {**registry_entry.capabilities, **attributes}
+
+    memory = seen(hass)
+    if memory is not None:
+        memory.note(entity_id, features)
+        features = memory.get(entity_id)
 
     integration = getattr(registry_entry, "platform", None) if registry_entry else None
     return EntityInfo(
@@ -304,14 +312,22 @@ async def async_actions_for(
     קודם הפונקציה של core שמשמשת את מסך האוטומציות. היא במודול
     פנימי, ולכן יש גיבוי שמפעיל את אותם מסננים מתוך התיאורים. הגיבוי
     משמש גם לישות לא זמינה: `entity_info` משלים לה את המסכה מהרישום,
-    ו-core היה קורא את ה-state בלבד.
+    ו-core היה קורא את ה-state בלבד. כך גם לישות שהמסכה שלה משתנה
+    לפי המצב.
     """
     info = entity_info(hass, entity_id)
     if info is None:
         return []
 
     found: set[str] | None = None
-    if info.live and info.state not in ("unavailable", "unknown"):
+    # core קורא את המסכה של הרגע בלבד. כשהישות דיווחה בעבר על יותר,
+    # המסננים המקומיים מופעלים על האיחוד.
+    current = _as_int(info.attributes.get("supported_features"))
+    if (
+        info.live
+        and info.state not in ("unavailable", "unknown")
+        and info.features == current
+    ):
         try:
             from homeassistant.components.websocket_api.automation import (  # noqa: PLC0415
                 async_get_services_for_target,
@@ -488,6 +504,115 @@ def selector_kind(spec: dict) -> str:
 
 
 # ----------------------------------------------------------------------
+# תכונות שנראו
+# ----------------------------------------------------------------------
+
+_SEEN_KEY = "ha_ivr_seen_features"
+SEEN_STORAGE_KEY = "ha_ivr.seen_features"
+SEEN_STORAGE_VERSION = 1
+SEEN_SAVE_DELAY = 60
+
+
+class SeenFeatures:
+    """האיחוד של כל ה-`supported_features` שכל ישות דיווחה עליהם.
+
+    יש אינטגרציות שמדווחות על המסכה לפי המצב הרגעי: שואב בעמדת
+    הטעינה אינו מדווח על עצירה, ובזמן ניקוי כן. הגילוי נשען על
+    האיחוד, כך שפעולה שהמכשיר יודע לבצע מוצעת גם כשהיא אינה זמינה
+    ברגע ההגדרה. עדיף להציע פעולה שאינה זמינה כרגע מלהחסיר אותה.
+
+    ה-recorder אינו שומר את `supported_features`, ולכן האיחוד נצבר
+    מהמצבים שהאינטגרציה רואה ונשמר בין הפעלות.
+    """
+
+    def __init__(self) -> None:
+        self._bits: dict[str, int] = {}
+        self.on_change = None
+
+    def get(self, entity_id: str) -> int:
+        return self._bits.get(entity_id, 0)
+
+    def note(self, entity_id: str, features: int) -> bool:
+        """מוסיף לאיחוד. אמת כשנוסף משהו שלא נראה קודם."""
+        known = self._bits.get(entity_id, 0)
+        merged = known | features
+        if merged == known:
+            return False
+        self._bits[entity_id] = merged
+        self._changed()
+        return True
+
+    def forget(self, entity_id: str) -> None:
+        if self._bits.pop(entity_id, None) is not None:
+            self._changed()
+
+    def move(self, old: str, new: str) -> None:
+        bits = self._bits.pop(old, None)
+        if bits is not None:
+            self._bits[new] = self._bits.get(new, 0) | bits
+            self._changed()
+
+    def dump(self) -> dict:
+        return {"entities": dict(self._bits)}
+
+    def load(self, data: Any) -> None:
+        entities = data.get("entities") if isinstance(data, dict) else None
+        if not isinstance(entities, dict):
+            return
+        for entity_id, bits in entities.items():
+            self._bits[str(entity_id)] = self._bits.get(str(entity_id), 0) | _as_int(bits)
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            self.on_change()
+
+
+def seen(hass: HomeAssistant) -> SeenFeatures | None:
+    return hass.data.get(_SEEN_KEY)
+
+
+def seen_supported(hass: HomeAssistant, entity_id: str, domain: str, action: str) -> bool:
+    """האם הישות דיווחה אי־פעם על התכונות שהפעולה דורשת."""
+    memory = seen(hass)
+    required = required_features(hass, domain, action)
+    if memory is None or not required:
+        return False
+    bits = memory.get(entity_id)
+    return any(bits & feature_set == feature_set for feature_set in required)
+
+
+async def async_load_seen(hass: HomeAssistant) -> None:
+    """טוען את מה שנשמר, ומכאן כל תוספת נשמרת."""
+    memory = seen(hass)
+    if memory is None:
+        return
+    try:
+        from homeassistant.helpers.storage import Store  # noqa: PLC0415
+
+        store = Store(hass, SEEN_STORAGE_VERSION, SEEN_STORAGE_KEY)
+        memory.load(await store.async_load())
+    except Exception:  # noqa: BLE001 — בלי אחסון נשאר הזיכרון של הריצה
+        _LOGGER.debug("Could not load the seen features", exc_info=True)
+        return
+
+    def _save() -> None:
+        store.async_delay_save(memory.dump, SEEN_SAVE_DELAY)
+
+    memory.on_change = _save
+    _save()
+
+
+async def async_remove_seen(hass: HomeAssistant) -> None:
+    """מוחק את הקובץ השמור, כשהאינטגרציה מוסרת."""
+    try:
+        from homeassistant.helpers.storage import Store  # noqa: PLC0415
+
+        await Store(hass, SEEN_STORAGE_VERSION, SEEN_STORAGE_KEY).async_remove()
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Could not remove the seen features", exc_info=True)
+
+
+# ----------------------------------------------------------------------
 # מטמון
 # ----------------------------------------------------------------------
 
@@ -570,13 +695,19 @@ def cache(hass: HomeAssistant) -> CapabilityCache | None:
 
 @callback
 def async_setup_cache(hass: HomeAssistant):
-    """מטמון אחד לכל ההתקנה, ומאזינים שמנקים אותו. מחזיר פונקציית ניתוק."""
+    """מטמון אחד וזיכרון תכונות אחד לכל ההתקנה, והמאזינים שמעדכנים
+    אותם. מחזיר פונקציית ניתוק."""
     existing = hass.data.get(_CACHE_KEY)
     if existing is not None:
         return lambda: None
 
     store = CapabilityCache()
     hass.data[_CACHE_KEY] = store
+
+    memory = SeenFeatures()
+    hass.data[_SEEN_KEY] = memory
+    for state in hass.states.async_all():
+        memory.note(state.entity_id, _as_int(state.attributes.get("supported_features")))
 
     from homeassistant.const import (  # noqa: PLC0415
         EVENT_SERVICE_REGISTERED,
@@ -587,6 +718,12 @@ def async_setup_cache(hass: HomeAssistant):
     @callback
     def _state(event) -> None:
         entity_id = event.data.get("entity_id", "")
+        new = event.data.get("new_state")
+        if new is not None:
+            memory.note(entity_id, _as_int(new.attributes.get("supported_features")))
+        elif _registry_entry(hass, entity_id) is None:
+            # מצב שהוסר בלי רישום: אין אירוע רישום שינקה אחריו.
+            memory.forget(entity_id)
         if entity_id in store and relevant_change(
             event.data.get("old_state"), event.data.get("new_state")
         ):
@@ -601,9 +738,13 @@ def async_setup_cache(hass: HomeAssistant):
 
     @callback
     def _entity_registry(event) -> None:
-        store.invalidate(str(event.data.get("entity_id", "")))
+        entity_id = str(event.data.get("entity_id", ""))
+        store.invalidate(entity_id)
+        if event.data.get("action") == "remove":
+            memory.forget(entity_id)
         if old := event.data.get("old_entity_id"):
             store.invalidate(str(old))
+            memory.move(str(old), entity_id)
 
     @callback
     def _device_registry(_event) -> None:
@@ -623,5 +764,6 @@ def async_setup_cache(hass: HomeAssistant):
         for unsub in unsubs:
             unsub()
         hass.data.pop(_CACHE_KEY, None)
+        hass.data.pop(_SEEN_KEY, None)
 
     return _unsub

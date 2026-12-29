@@ -31,6 +31,7 @@ from custom_components.ha_ivr import (  # noqa: E402
     smart,
     speech,
     tree,
+    view as view_mod,
 )
 
 PASS = FAIL = 0
@@ -646,6 +647,136 @@ ok("והשם שלו אומר אילו מרחבים",
    editor._fixed_label(hv, "vacuum.spot", fixed[0],
                        {"cleaning_area_id": ["salon", "kitchen"]}).endswith(
        "ניקוי לפי חדר, סלון, מטבח"))
+
+# ======================================================================
+print("\n== תכונות שנראו: מסכה שמשתנה לפי המצב ==")
+# ======================================================================
+
+VAC_STOP = 8
+DESCRIPTIONS["vacuum"]["stop"] = {
+    "target": {"entity": {"domain": "vacuum", "supported_features": [VAC_STOP]}}}
+INTERNAL = {"vacuum": {
+    "start": _registered(None),
+    "stop": _registered([VAC_STOP]),
+    "clean_spot": _registered([VAC_SPOT]),
+    "clean_area": _registered([VAC_AREA]),
+}}
+
+
+def _dynamic_hass():
+    h = fake_ha.FakeHass({
+        "vacuum.dyn": fake_ha.FakeState("docked", supported_features=VAC_AREA),
+    })
+    h.services.async_services = hv.services.async_services
+    h.services.has_service = hv.services.has_service
+    h.services.async_services_internal = lambda: INTERNAL
+    h.listeners = {}
+
+    def _listen(event_type, handler):
+        h.listeners.setdefault(event_type, []).append(handler)
+        return lambda: h.listeners[event_type].remove(handler)
+
+    h.bus.async_listen = _listen
+    return h
+
+
+def _fire(h, event_type, **data):
+    for handler in list(h.listeners.get(event_type, [])):
+        handler(types.SimpleNamespace(data=data))
+
+
+def _change(h, entity_id, state):
+    old = h.states.get(entity_id)
+    h.states.set(entity_id, state)
+    _fire(h, "state_changed", entity_id=entity_id, old_state=old,
+          new_state=h.states.get(entity_id))
+
+
+def ddiscover(h, entity_id="vacuum.dyn"):
+    return {c.ident for c in run(smart.async_discover(h, entity_id))}
+
+
+hd = _dynamic_hass()
+ok("בלי זיכרון: רק מה שהמכשיר מדווח כרגע",
+   "stop" not in ddiscover(hd) and "clean_area" in ddiscover(hd))
+
+unsub = caps.async_setup_cache(hd)
+memory = caps.seen(hd)
+ok("בהקמה נרשם מה שכל ישות מדווחת", memory.get("vacuum.dyn") == VAC_AREA)
+ok("ועדיין אין עצירה", "stop" not in ddiscover(hd))
+
+_change(hd, "vacuum.dyn", fake_ha.FakeState("cleaning", supported_features=VAC_STOP))
+ok("בזמן ניקוי המסכה מתחלפת, והאיחוד גדל",
+   memory.get("vacuum.dyn") == VAC_STOP | VAC_AREA)
+ok("פעולה שאינה זמינה בזמן ניקוי נשארת מוצעת",
+   {"stop", "clean_area"} <= ddiscover(hd))
+
+_change(hd, "vacuum.dyn", fake_ha.FakeState("docked", supported_features=VAC_AREA))
+ok("בחזרה לעמדה: עצירה נשארת מוצעת", {"stop", "clean_area"} <= ddiscover(hd))
+ok("גם כפעולה עם ערך קבוע",
+   "stop" in run(smart.async_entity_actions(hd, "vacuum.dyn")))
+ok("ומה שלא דווח מעולם אינו מוצע", "clean_spot" not in ddiscover(hd))
+ok("הפעולה מוכרת כנתמכת בעבר",
+   caps.seen_supported(hd, "vacuum.dyn", "vacuum", "stop")
+   and not caps.seen_supported(hd, "vacuum.dyn", "vacuum", "clean_spot")
+   and not caps.seen_supported(hd, "vacuum.dyn", "vacuum", "start"))
+
+saves = []
+memory.on_change = lambda: saves.append(1)
+memory.note("vacuum.dyn", VAC_AREA)
+ok("דיווח שאינו מוסיף דבר אינו נשמר שוב", saves == [])
+memory.note("vacuum.dyn", VAC_SPOT)
+ok("ותוספת נשמרת", saves == [1])
+
+_fire(hd, "entity_registry_updated", action="update", entity_id="vacuum.new",
+      old_entity_id="vacuum.dyn")
+ok("שינוי מזהה: הזיכרון עובר לשם החדש",
+   memory.get("vacuum.dyn") == 0 and memory.get("vacuum.new") & VAC_STOP)
+_fire(hd, "entity_registry_updated", action="remove", entity_id="vacuum.new")
+ok("ישות שהוסרה נשכחת", memory.get("vacuum.new") == 0)
+
+hd.states.set("vacuum.loose", fake_ha.FakeState("docked", supported_features=VAC_STOP))
+_fire(hd, "state_changed", entity_id="vacuum.loose", old_state=None,
+      new_state=hd.states.get("vacuum.loose"))
+_fire(hd, "state_changed", entity_id="vacuum.loose",
+      old_state=hd.states.get("vacuum.loose"), new_state=None)
+ok("מצב בלי רישום שהוסר נשכח גם הוא", memory.get("vacuum.loose") == 0)
+
+restored = caps.SeenFeatures()
+restored.note("vacuum.a", VAC_AREA)
+restored.load({"entities": {"vacuum.a": VAC_STOP, "vacuum.b": "16"}})
+ok("טעינה מאחדת עם מה שכבר נראה",
+   restored.get("vacuum.a") == VAC_STOP | VAC_AREA and restored.get("vacuum.b") == 16)
+restored.load(None)
+restored.load({"entities": []})
+ok("קובץ ריק או פגום אינו משנה דבר", restored.dump()["entities"]["vacuum.b"] == 16)
+
+unsub()
+ok("בניתוק הזיכרון יורד", caps.seen(hd) is None)
+
+hn = _dynamic_hass()
+unsub = caps.async_setup_cache(hn)
+
+
+# בשיחה: המכשיר דוחה פעולה שהוא יודע לבצע רק במצב אחר.
+async def _refuse(*_a, **_k):
+    raise ha_exc.ServiceNotSupported()
+
+
+hn.services.async_call = _refuse
+fake_ha.ISSUES.clear()
+never = run(call_mod.async_call_one(hn, "vacuum.dyn", "stop", {}, entry_id="e"))
+ok("פעולה שלא דווחה מעולם: המכשיר אינו תומך, ונפתח תיקון",
+   never.status == call_mod.NOT_SUPPORTED and len(fake_ha.ISSUES) == 1)
+
+caps.seen(hn).note("vacuum.dyn", VAC_STOP)
+later = run(call_mod.async_call_one(hn, "vacuum.dyn", "stop", {}, entry_id="e"))
+ok("פעולה שדווחה בעבר: אינה זמינה כרגע",
+   later.status == call_mod.NOT_NOW and later.failed == 1 and not later.message)
+ok("התיקון נסגר, כי המקש תקין", fake_ha.ISSUES == {})
+ok("והמתקשר שומע שהיא אינה זמינה כרגע",
+   view_mod.OUTCOME_WORDS[call_mod.NOT_NOW] == "הפעולה אינה זמינה כרגע")
+unsub()
 
 _er.async_get, _ar.async_get = _real_er, _real_ar
 

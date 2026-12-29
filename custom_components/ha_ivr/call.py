@@ -107,6 +107,7 @@ UNAVAILABLE = "unavailable"
 MISSING = "missing"
 NOT_FOUND = "not_found"
 NOT_SUPPORTED = "not_supported"
+NOT_NOW = "not_now"
 INVALID = "invalid"
 SCHEMA = "schema"
 UNAUTHORIZED = "unauthorized"
@@ -287,6 +288,13 @@ async def async_call_one(
                 )
         except Exception as err:  # noqa: BLE001 — מסווג ומוקרא, השיחה ממשיכה
             status, message = classify_error(hass, err)
+            if status == NOT_SUPPORTED and _supported_before(
+                hass, entity_id, svc_domain, svc
+            ):
+                # המכשיר יודע לבצע את הפעולה, רק לא במצבו הנוכחי. המקש
+                # תקין, ואין מה לתקן בתפריט.
+                status, message = NOT_NOW, ""
+                _clear_issues(hass, entry_id, entity_id, f"{svc_domain}.{svc}")
             _log_failure(status, entity_id, svc_domain, svc, data, err)
             _report_issue(hass, entry_id, status, entity_id, f"{svc_domain}.{svc}")
             if status == TIMEOUT:
@@ -356,11 +364,21 @@ async def async_call_many(
     return outcome
 
 
+def _supported_before(
+    hass: HomeAssistant, entity_id: str, domain: str, action: str
+) -> bool:
+    """האם הישות דיווחה בעבר על התכונות שהפעולה דורשת."""
+    from . import capabilities as caps  # noqa: PLC0415
+
+    return caps.seen_supported(hass, entity_id, domain, action)
+
+
 def _log_failure(status: str, entity_id: str, domain: str, action: str,
                  data: dict, err: BaseException) -> None:
     fields = _safe_keys(data)
-    if status in (INVALID,):
-        # שגיאת משתמש: ערך מחוץ לטווח, קוד שגוי. בלי traceback ובלי הערכים.
+    if status in (INVALID, NOT_NOW):
+        # שגיאת משתמש: ערך מחוץ לטווח, קוד שגוי, פעולה שאינה זמינה
+        # במצב הנוכחי. בלי traceback ובלי הערכים.
         _LOGGER.info("%s.%s on %s was rejected (fields %s): %s",
                      domain, action, entity_id, fields, type(err).__name__)
     elif status == ERROR:

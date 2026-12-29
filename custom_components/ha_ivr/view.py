@@ -72,6 +72,7 @@ OUTCOME_WORDS = {
     call_mod.MISSING: "המכשיר לא נמצא",
     call_mod.NOT_FOUND: "הפעולה אינה קיימת עוד",
     call_mod.NOT_SUPPORTED: "המכשיר אינו תומך בפעולה",
+    call_mod.NOT_NOW: "הפעולה אינה זמינה כרגע",
     call_mod.INVALID: "הערך אינו תקין",
     call_mod.SCHEMA: "הערך אינו תקין",
     call_mod.UNAUTHORIZED: "אין הרשאה לפעולה",
